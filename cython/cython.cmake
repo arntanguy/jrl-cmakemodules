@@ -66,9 +66,25 @@ macro(_setup_python_for_cython)
       # default Python in that case. If a venv is active, python should point to
       # the venv interpreter and preserve the desired install behavior.
       if(NOT DEFINED Python_EXECUTABLE)
-        find_program(DEFAULT_PYTHON_EXECUTABLE python)
-        if(DEFAULT_PYTHON_EXECUTABLE)
-          set(Python_EXECUTABLE ${DEFAULT_PYTHON_EXECUTABLE})
+        # Try to get the Python interpreter from the current environment (venv if active)
+        execute_process(
+          COMMAND python -c "import sys; print(sys.executable)"
+          OUTPUT_VARIABLE CURRENT_PYTHON_EXECUTABLE
+          OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        # Check if the executable is inside a venv
+        execute_process(
+          COMMAND python -c "import sys; print(hasattr(sys, 'real_prefix') or (hasattr(sys, 'base_prefix') and sys.base_prefix != sys.prefix))"
+          OUTPUT_VARIABLE IS_VENV
+          OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(IS_VENV STREQUAL "True" OR IS_VENV STREQUAL "1")
+          set(Python_EXECUTABLE "${CURRENT_PYTHON_EXECUTABLE}")
+        else()
+          find_program(DEFAULT_PYTHON_EXECUTABLE python)
+          if(DEFAULT_PYTHON_EXECUTABLE)
+            set(Python_EXECUTABLE ${DEFAULT_PYTHON_EXECUTABLE})
+          endif()
         endif()
       endif()
     endif()
