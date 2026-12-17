@@ -8,57 +8,60 @@ message(DEBUG "Welcome to @PROJECT_NAME@ !")
 
 # The search is live until a component, or the dependencies it pulls in, marks it as failed.
 set(@PROJECT_NAME@_FOUND True)
+unset(@PROJECT_NAME@_NOT_FOUND_MESSAGE)
 
 # valid components that can be searched for
 set(@PROJECT_NAME@_supported_components @JRL_PROJECT_COMPONENTS@)
 message(DEBUG "   Valid components for @PROJECT_NAME@: ${@PROJECT_NAME@_supported_components}")
 message(DEBUG "   User is requesting components: ${@PROJECT_NAME@_FIND_COMPONENTS}")
 
-# if no components were requested, add them all.
-if(@PROJECT_NAME@_FIND_COMPONENTS STREQUAL "")
-    message(DEBUG "   No components were requested, including all supported components.")
-    set(@PROJECT_NAME@_FIND_COMPONENTS ${@PROJECT_NAME@_supported_components})
+@JRL_PROJECT_COMPONENT_CLOSURES@
+if(@PROJECT_NAME@_FIND_COMPONENTS)
+    set(_jrl_@PROJECT_NAME@_requested "")
+    foreach(_jrl_@PROJECT_NAME@_component IN LISTS @PROJECT_NAME@_FIND_COMPONENTS)
+        if(_jrl_@PROJECT_NAME@_component IN_LIST @PROJECT_NAME@_supported_components)
+            list(
+                APPEND _jrl_@PROJECT_NAME@_requested
+                "${_jrl_@PROJECT_NAME@_component}"
+                ${_jrl_@PROJECT_NAME@_${_jrl_@PROJECT_NAME@_component}_requires}
+            )
+        else()
+            set(@PROJECT_NAME@_${_jrl_@PROJECT_NAME@_component}_FOUND False)
+            if(@PROJECT_NAME@_FIND_REQUIRED_${_jrl_@PROJECT_NAME@_component})
+                set(@PROJECT_NAME@_FOUND False)
+                set(@PROJECT_NAME@_NOT_FOUND_MESSAGE
+                    "Unsupported component '${_jrl_@PROJECT_NAME@_component}'. Supported components are: ${@PROJECT_NAME@_supported_components}"
+                )
+                return()
+            endif()
+        endif()
+    endforeach()
+else()
+    set(_jrl_@PROJECT_NAME@_requested ${@PROJECT_NAME@_supported_components})
 endif()
 
-# iterate through components attempting to be found
-foreach(component ${@PROJECT_NAME@_FIND_COMPONENTS})
-    message(DEBUG "       Adding component ${component}")
-
-    if(${component} IN_LIST @PROJECT_NAME@_supported_components)
-        message(DEBUG "           Including ${CMAKE_CURRENT_LIST_DIR}/${component}/targets.cmake")
-        include("${CMAKE_CURRENT_LIST_DIR}/${component}/targets.cmake")
-
-        message(
-            DEBUG
-            "           Including ${CMAKE_CURRENT_LIST_DIR}/${component}/dependencies.cmake"
-        )
-        include("${CMAKE_CURRENT_LIST_DIR}/${component}/dependencies.cmake")
-
-        # A rejected dependency (find_dependency failure or MINIMAL_VERSION guard) sets
-        # @PROJECT_NAME@_FOUND to False: stop the search, keep the diagnostic message.
-        if(NOT @PROJECT_NAME@_FOUND)
-            message(
-                DEBUG
-                "           A dependency of component ${component} was rejected, stopping."
-            )
-            set(@PROJECT_NAME@_${component}_FOUND False)
-            break()
-        endif()
-
-        set(@PROJECT_NAME@_${component}_FOUND True)
-    else()
-        set(@PROJECT_NAME@_FOUND False)
-        string(
-            REPLACE ";"
-            ", "
-            @PROJECT_NAME@_components_pp
-            "${@PROJECT_NAME@_supported_components}"
-        )
-        set(@PROJECT_NAME@_NOT_FOUND_MESSAGE
-            "Unsupported component '${component}'.\n Supported components are:\n ${@PROJECT_NAME@_components_pp}"
-        )
-        break()
+set(_jrl_@PROJECT_NAME@_order @JRL_PROJECT_COMPONENT_ORDER@)
+foreach(_jrl_@PROJECT_NAME@_component IN LISTS _jrl_@PROJECT_NAME@_order)
+    if(NOT _jrl_@PROJECT_NAME@_component IN_LIST _jrl_@PROJECT_NAME@_requested)
+        continue()
     endif()
+    set(@PROJECT_NAME@_${_jrl_@PROJECT_NAME@_component}_FOUND False)
+    include("${CMAKE_CURRENT_LIST_DIR}/${_jrl_@PROJECT_NAME@_component}/dependencies.cmake")
+    if(NOT @PROJECT_NAME@_FOUND)
+        return()
+    endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/${_jrl_@PROJECT_NAME@_component}/targets.cmake")
+    if(NOT @PROJECT_NAME@_FOUND)
+        return()
+    endif()
+    set(@PROJECT_NAME@_${_jrl_@PROJECT_NAME@_component}_FOUND True)
 endforeach()
+
+foreach(_jrl_@PROJECT_NAME@_component IN LISTS @PROJECT_NAME@_supported_components)
+    unset(_jrl_@PROJECT_NAME@_${_jrl_@PROJECT_NAME@_component}_requires)
+endforeach()
+unset(_jrl_@PROJECT_NAME@_component)
+unset(_jrl_@PROJECT_NAME@_requested)
+unset(_jrl_@PROJECT_NAME@_order)
 
 @JRL_PACKAGE_CONFIG_EXTRA_CONTENT@

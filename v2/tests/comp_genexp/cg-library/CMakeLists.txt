@@ -58,6 +58,20 @@ target_compile_definitions(
 add_library(d INTERFACE)
 target_link_libraries(d INTERFACE b)
 
-jrl_add_export_component(NAME Base TARGETS a)
-jrl_add_export_component(NAME Extra TARGETS b c d)
+add_library(top INTERFACE)
+target_link_libraries(top INTERFACE c d)
+add_library(unrelated INTERFACE)
+
+# Declare Top -> Extra -> Base in reverse load order to exercise forward references.
+jrl_add_export_component(NAME Top TARGETS top DEPENDS Extra)
+jrl_add_export_component(NAME Extra TARGETS b c d DEPENDS Base)
+if(INVALID_COMPONENT_DEPENDENCY STREQUAL "unknown")
+    jrl_add_export_component(NAME Base TARGETS a DEPENDS Missing)
+elseif(INVALID_COMPONENT_DEPENDENCY STREQUAL "cycle")
+    # Close the loop by making Base depend on Top.
+    jrl_add_export_component(NAME Base TARGETS a DEPENDS Top)
+else()
+    jrl_add_export_component(NAME Base TARGETS a)
+endif()
+jrl_add_export_component(NAME Unrelated TARGETS unrelated)
 jrl_export_package()

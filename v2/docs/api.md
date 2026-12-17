@@ -699,6 +699,7 @@ jrl_print_dependencies_summary(DEPENDS [[DEFINED ENV{GITHUB_ACTION}]])
 jrl_add_export_component(
     NAME <component_name>
     TARGETS <target1> <target2> ...
+    [DEPENDS <component1> <component2> ...]
 )
 ```
 
@@ -715,6 +716,9 @@ jrl_add_export_component(
 ### Arguments
 * `NAME`: The name of the component.
 * `TARGETS`: The targets to associate with this component.
+* `DEPENDS`: Other export components of this project that must be loaded first.
+  Forward references are allowed. Unknown dependencies and cycles are rejected by
+  `jrl_export_package()`.
 
 
 ### Example

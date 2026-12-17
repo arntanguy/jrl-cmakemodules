@@ -2588,6 +2588,7 @@ endfunction()
 jrl_add_export_component(
     NAME <component_name>
     TARGETS <target1> <target2> ...
+    [DEPENDS <component1> <component2> ...]
 )
 ```
 
@@ -2604,6 +2605,9 @@ jrl_add_export_component(
 ### Arguments
 * `NAME`: The name of the component.
 * `TARGETS`: The targets to associate with this component.
+* `DEPENDS`: Other export components of this project that must be loaded first.
+  Forward references are allowed. Unknown dependencies and cycles are rejected by
+  `jrl_export_package()`.
 
 
 ### Example
@@ -2614,13 +2618,16 @@ jrl_add_export_component(NAME my_component TARGETS my_target)
 function(jrl_add_export_component)
     set(options)
     set(oneValueArgs NAME)
-    set(multiValueArgs TARGETS)
+    set(multiValueArgs TARGETS DEPENDS)
     cmake_parse_arguments(arg "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
     _jrl_check_no_unrecognized_arguments(arg)
 
     _jrl_check_var_defined(PROJECT_NAME)
     _jrl_check_var_defined(arg_TARGETS)
     _jrl_check_var_defined(arg_NAME)
+    if("DEPENDS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "DEPENDS requires at least one export component name.")
+    endif()
 
     # Check export component is not already declared
     get_property(existing_components GLOBAL PROPERTY _jrl_${PROJECT_NAME}_export_components)
@@ -2653,6 +2660,61 @@ function(jrl_add_export_component)
 
     set_property(GLOBAL PROPERTY _jrl_${PROJECT_NAME}_export_components ${arg_NAME} APPEND)
     set_property(GLOBAL PROPERTY _jrl_${PROJECT_NAME}_${arg_NAME}_targets ${arg_TARGETS})
+    set_property(GLOBAL PROPERTY _jrl_${PROJECT_NAME}_${arg_NAME}_depends ${arg_DEPENDS})
+endfunction()
+
+function(_jrl_order_export_components components)
+    foreach(component IN LISTS components)
+        get_property(dependencies GLOBAL PROPERTY _jrl_${PROJECT_NAME}_${component}_depends)
+        foreach(dependency IN LISTS dependencies)
+            if(NOT dependency IN_LIST components)
+                message(
+                    FATAL_ERROR
+                    "Export component '${component}' of '${PROJECT_NAME}' depends on unknown component '${dependency}'."
+                )
+            endif()
+        endforeach()
+    endforeach()
+
+    set(ordered "")
+    set(remaining ${components})
+    set(closure_code "")
+    while(remaining)
+        set(progress FALSE)
+        foreach(component IN LISTS remaining)
+            get_property(dependencies GLOBAL PROPERTY _jrl_${PROJECT_NAME}_${component}_depends)
+            set(unresolved ${dependencies})
+            if(ordered)
+                list(REMOVE_ITEM unresolved ${ordered})
+            endif()
+            if(unresolved)
+                continue()
+            endif()
+            set(closure "")
+            foreach(dependency IN LISTS dependencies)
+                list(APPEND closure ${dependency} ${closure_${dependency}})
+            endforeach()
+            list(REMOVE_DUPLICATES closure)
+            set(closure_${component} ${closure})
+            if(closure)
+                string(
+                    APPEND closure_code
+                    "set(\"_jrl_${PROJECT_NAME}_${component}_requires\" [==[${closure}]==])\n"
+                )
+            endif()
+            list(APPEND ordered "${component}")
+            list(REMOVE_ITEM remaining "${component}")
+            set(progress TRUE)
+        endforeach()
+        if(NOT progress)
+            message(
+                FATAL_ERROR
+                "Cycle in export component dependencies of '${PROJECT_NAME}'; unresolved components: ${remaining}"
+            )
+        endif()
+    endwhile()
+    set(JRL_PROJECT_COMPONENT_ORDER "${ordered}" PARENT_SCOPE)
+    set(JRL_PROJECT_COMPONENT_CLOSURES "${closure_code}" PARENT_SCOPE)
 endfunction()
 
 #[============================================================================[
@@ -3065,6 +3127,7 @@ function(jrl_export_package)
     # <package>Config.cmake
     set(JRL_PACKAGE_CONFIG_EXTRA_CONTENT ${arg_PACKAGE_CONFIG_EXTRA_CONTENT})
     set(JRL_PROJECT_COMPONENTS ${declared_components})
+    _jrl_order_export_components("${declared_components}")
     configure_package_config_file(
         ${package_config_template}
         ${GEN_DIR}/${PACKAGE_CONFIG_FILENAME}
